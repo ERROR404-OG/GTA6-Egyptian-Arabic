@@ -6,3 +6,12 @@
 *.dll
 *.bak
 *.log
+
+# Keep local testing data, build outputs, and private reviews out of commits.
+/.review/
+/build/
+/logs/
+/screenshots/
+/mods/
+/src_dll/target/
+__pycache__/
