@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title GTA VI - Egyptian Arabic Localization by ERROR404 (v1.0.0)
+title GTA VI - Egyptian Arabic Localization by ERROR404 (v1.1.0 Hotfix)
 color 0F
 
 set "SCRIPT_DIR=%~dp0"
@@ -14,7 +14,7 @@ if not exist "%SCRIPT_DIR%\mods\gta6_arabic_fr.dll" (
 )
 
 echo ================================================================
-echo    GTA VI - Egyptian Arabic Localization by ERROR404 (v1.0.0)
+echo    GTA VI - Egyptian Arabic Localization by ERROR404 (v1.1.0 Hotfix)
 echo    Supports: VODKA / LARP / LARPCity / any native mods\ port
 echo ================================================================
 echo.
