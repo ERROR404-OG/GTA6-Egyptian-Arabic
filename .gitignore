@@ -1,0 +1,8 @@
+# Keep large binaries inside GitHub Releases, not the git source tree
+*.zip
+*.7z
+*.rar
+*.bin
+*.dll
+*.bak
+*.log
