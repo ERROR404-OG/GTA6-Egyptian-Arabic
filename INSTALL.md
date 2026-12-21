@@ -4,7 +4,7 @@
 
 ## ١. حمّل المعاينة وفكّ الضغط
 
-حمّل [GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/download/v2.4.0-preview.26/GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip) من [صفحة المعاينة](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/tag/v2.4.0-preview.26). لو اخترت [الإصدار المستقر](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/latest)، استخدم المثبّت والتعليمات اللي معاه.
+حمّل [GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/download/v2.4.0-preview.26/GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip) من [صفحة المعاينة](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/tag/v2.4.0-preview.26). لو حمّلت [إصدار تاني](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases)، استخدم المثبّت والتعليمات اللي معاه.
 
 للتأكد من سلامة التحميل، افتح PowerShell في فولدر التنزيل وشغّل الأمر ده. قارن قيمة `Hash` ببصمة SHA-256 المنشورة لملف الـZIP في صفحة المعاينة. لو القيمتين مختلفتين، حمّل الملف من جديد قبل ما تكمّل.
 

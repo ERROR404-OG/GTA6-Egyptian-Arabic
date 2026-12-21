@@ -4,7 +4,7 @@
 
 ## تحميل v2.4.0 Preview 26
 
-[حمّل المعاينة ٢٦ لـWindows x64](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/download/v2.4.0-preview.26/GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip) · [صفحة المعاينة](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/tag/v2.4.0-preview.26) · [آخر إصدار مستقر](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/latest) · [كل الإصدارات](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases)
+[حمّل المعاينة ٢٦ لـWindows x64](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/download/v2.4.0-preview.26/GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip) · [صفحة المعاينة](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/tag/v2.4.0-preview.26) · [أحدث إصدار على GitHub](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/latest) · [كل الإصدارات](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases)
 
 دي نسخة اختبار. لو اخترت المعاينة، حمّل `GTA6-Egyptian-Arabic-v2.4.0-Preview-26.zip` من مرفقات الإصدار. ملف `Source code` اللي GitHub بيولّده تلقائيًا مفيهوش حزم التعريب ولا ملف الـDLL. استخدم المثبّت اللي جوه نفس الـZIP، حتى لو بتركّب إصدار أقدم.
 
