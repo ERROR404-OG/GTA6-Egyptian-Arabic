@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
@@ -14,12 +14,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-$Version = '2.3.0'
+$Version = '2.4.0 Preview 26'
 $Config = 'mods\gta6_arabic_fr.ini'
 $Dll = 'mods\gta6_arabic_fr.dll'
 $PackageFiles = @(
     'mods\arabic_data\ar_strings_packed.bin'
     'mods\arabic_data\ar_subtitles_only.bin'
+    'mods\arabic_data\ar_strings_packed.speakers.tsv'
+    'mods\arabic_data\ar_subtitles_only.speakers.tsv'
     'mods\arabic_data\fonts\ar_font_cairo_comfort.bin'
     'mods\arabic_data\fonts\ar_font_tajawal_comfort.bin'
     'scripts\arabic_gender_sync.luau'
@@ -149,6 +151,10 @@ function Assert-PackagePayload([string]$RelativePath) {
             if ($pe -lt 64 -or $pe -gt ($length - 6)) { throw "Invalid DLL: $RelativePath" }
             $reader.BaseStream.Position = $pe
             if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw "Expected a Windows x64 DLL: $RelativePath" }
+        } elseif ($RelativePath.EndsWith('.speakers.tsv')) {
+            if ($length -le 5 -or [System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(5)) -ne "ARS1`n") {
+                throw "Invalid subtitle variants in $RelativePath. Extract the ZIP again."
+            }
         } elseif ($RelativePath.EndsWith('.bin')) {
             $fontPack = $RelativePath.StartsWith('mods\arabic_data\fonts\')
             $expectedMagic = if ($fontPack) { 'LAF1' } else { 'LAR2' }
@@ -167,6 +173,29 @@ function Assert-PackagePayload([string]$RelativePath) {
     }
 }
 
+function Assert-PreviewManifest {
+    $path = Join-Path $PSScriptRoot 'Preview_Audit.json'
+    if (-not (Test-LocalFile $path)) {
+        throw 'Missing Preview_Audit.json. Extract the entire release ZIP before running the installer.'
+    }
+    Assert-PlainPath $PSScriptRoot $path
+    $manifest = Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($null -eq $manifest -or 'sha256' -notin $manifest.PSObject.Properties.Name -or
+        $manifest.sha256 -isnot [pscustomobject]) {
+        throw 'Invalid Preview_Audit.json. Extract the entire ZIP again.'
+    }
+    $expectedHashes = @{}
+    foreach ($member in $PackageFiles) {
+        $entry = $manifest.sha256.PSObject.Properties[$member.Replace('\', '/')]
+        if ($null -eq $entry -or $entry.Value -isnot [string] -or $entry.Value -notmatch '\A[0-9a-f]{64}\z' -or
+            (Get-InstallerHash (Join-Path $PSScriptRoot $member)) -ine $entry.Value) {
+            throw "Package checksum mismatch for $member. Extract the entire ZIP again."
+        }
+        $expectedHashes[$member] = $entry.Value
+    }
+    return $expectedHashes
+}
+
 function Assert-PortClosed([string]$Root) {
     $prefix = $Root.TrimEnd('\') + '\'
     foreach ($process in (Get-Process)) {
@@ -174,6 +203,10 @@ function Assert-PortClosed([string]$Root) {
         $exePath = $null
         try { $exePath = $process.Path } catch { }
         if ($exePath -and $exePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $relative = $exePath.Substring($prefix.Length)
+            if ($relative -in @('tools\F12Screenshot\F12Screenshot.exe', 'F12Screenshot.exe')) {
+                continue
+            }
             throw "Close this port and its launcher first ($($process.Name))."
         }
     }
@@ -193,12 +226,13 @@ function Set-VerifiedInstallerFile([string]$Staged, [string]$Destination, [strin
 }
 
 try {
-    Write-Host "GTA VI Egyptian Arabic v$Version Golden Edition | By ERROR404"
+    Write-Host "GTA VI Egyptian Arabic v$Version | By ERROR404"
     Write-Host 'For GTA VI Xbox Series build 1.0.2.1 and a compatible Windows x64 native DLL loader.'
     if (-not [System.Environment]::Is64BitOperatingSystem) { throw 'This mod requires 64-bit Windows.' }
     if ($NativeModPort -and -not $PortPath) { throw 'Use -NativeModPort with an explicit -PortPath.' }
 
     foreach ($member in $PackageFiles) { Assert-PackagePayload $member }
+    $expectedHashes = Assert-PreviewManifest
     $interactive = -not $PortPath
     if ($interactive) { $PortPath = Select-PortFolder }
     if (-not $PortPath) { Write-Host 'Installation cancelled.'; exit 0 }
@@ -254,7 +288,7 @@ try {
             $source = Join-Path $PSScriptRoot $member
             $target = Join-Path $root $member
             $oldHash = if (Test-LocalFile $target) { Get-InstallerHash $target } else { $null }
-            $sourceHash = Get-InstallerHash $source
+            $sourceHash = $expectedHashes[$member]
             if ($oldHash -and $oldHash -eq $sourceHash) { continue }
             $part = "$target.$id.stage"
             $previous = "$target.$id.previous"
