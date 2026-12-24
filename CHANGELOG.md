@@ -1,28 +1,50 @@
-# سجل التغييرات
+# Changelog
 
-## [v2.4.0 Preview 26](https://github.com/ERROR404-OG/GTA6-Egyptian-Arabic/releases/tag/v2.4.0-preview.26) — By ERROR404
+## v2.4.0 Preview 26
 
-- اتصحّحت ترجمة التحدي في خناقة الأتوبيس وردود تانية في الشارع. لما المقصود إن الشخصية تنط فعلًا، الترجمة بتوضح الحركة المطلوبة.
-- اتفصل كلام المتكلم عن نفسه عن صيغة مخاطبة جيسون ولوسيا. بعض ردود المارة بقى ليها أربع صيغ حسب مين بيتكلم ومين بيسمع.
-- اتراجعت أسئلة الخروج بين الشخصيتين، وأوامر الشرطة والتهديدات والشتايم حسب الموقف. في الأسئلة المشتركة اتستخدمت صياغات تنفع للشخصيتين لما السياق يسمح.
-- في التعريب الكامل، اتفصلت تسميات زي «السائح» و«السائحة» حسب مفتاح الشخصية، واتراجعت أوصاف حالة الشخصيات.
-- اتضافت اختبارات للحوارات في حزمة التعريب الكامل وحزمة الحوار بس.
+- Rewrote the bus fight challenge and related street dialogue. Preserved literal instructions where someone actually jumps.
+- Added reviewed four-way responses for speakers addressing Jason or Lucia. Split previously identical role labels using matching game catalogs.
+- Revised story dialogue, threats, slang, police commands and character status labels. Added tests against compiled subtitle and full packs.
 
-### تغييرات من المعاينات السابقة موجودة في المعاينة ٢٦
+## v2.4.0 Preview 25 (local test build)
 
-- اتراجعت ردود السواقين والمارة، وحوار الجيم والمطاردات، والفرق بين مخاطبة شخص واحد ومجموعة.
-- اتوحّدت أسماء حفر الميني جولف واتراجعت أوصاف ملحقات العربيات. التعريب الكامل فيه ١٥ كارت للقصة والتوقيت و٣٧ نص شاشة إضافي.
-- رجعت ١٠ جمل للحوار مع التحقق من النص الأصلي لما نفس المفتاح بيظهر في أكتر من سياق.
-- المثبّت بيطلب ملف `Preview_Audit.json` وبيراجع بصمات ملفات المود قبل استبدال النسخ القديمة. التحديث بيحتفظ بإعداداتك الموجودة.
+- Split ambient lines that used the same form of address for both protagonists. Corrected the driver's challenge, the gym exchange, police commands and the joke about paying attention.
+- Added a check for wrong forms of address in shared and paired NPC lines. Both compiled language packs now have regression tests for the driver, police and gym scenes.
+- The local verification installer checks the running port's directory so another copy of VODKA in a sibling folder can stay open.
 
-[دليل التثبيت والرجوع للإصدار السابق](INSTALL.md)
+## v2.4.0 Preview 24 (local test build)
+
+- Reviewed first-person and addressee forms in the two protagonist voice banks, including partner greetings, named commands, and omitted first-person subjects. Rechecked the same source keys across 13 catalogs.
+- Corrected Egyptian phrasing in police, chase, and ambient lines using exact English and previous text pairs. Fixed the photo question, the scoreboard, and the meaning of a slap.
+- Extended the runtime to 197 first-person predicate pairs, protected the addressee, and added tests for both compiled protagonist slots.
+
+## v2.4.0 Preview 23 (local test build)
+
+- Revised single and group address, known speaker agreement and Egyptian slang. Translated confirmed English fragments inside timed dialogue while retaining the cue markers.
+- Updated mini-golf name aliases and vehicle attachment descriptions. Recovered 15 more on-screen strings, including aim-lock help with its paragraph break and bold phrase intact.
+- Kept the installer’s file verification and rollback checks. The public manifest contains pack coverage, file digests and DLL imports. Detailed source evidence stays in the local audit.
+
+## v2.4.0 Preview 22 (local test build)
+
+- Revised 458 dialogue strings for Egyptian register, speaker agreement, listener agreement, and police radio meaning. Aligned the source against 13 game catalogs.
+- Corrected 43 UI strings and added 22 verified on-screen texts to full mode. Retained all 15 chapter and timeline cards.
+- Kept 10 recovered subtitle keys guarded by their exact source and retained the base wording for ambiguous authored cues.
+- Made the release manifest mandatory and verified staged installer payloads against the original manifest digests.
+
+## v2.3.1 — Golden Edition by ERROR404
+
+- Local test build for the street dialogue, tourist, mariachi and homeless attorney encounters.
+- Kept the speaker’s self-description independent of listener changes. Improved Egyptian commands, insults, questions and direct forms of address.
+- Matched copied subtitle fragments only at exact timing boundaries with a unique source. Preserved the map label when the original is a street name.
+- Expanded the subtitle pack to 483,009 entries after checking source text, table membership and collisions. Added regression coverage for the captured session and revised HUD labels.
+- Updated the Windows package. Upgrades preserve the existing settings.
 
 ## v2.3.0 — Golden Edition by ERROR404
 
 - Reviewed NPC and playable-character dialogue from a live session and expanded coverage of shortened questions and dependent verbs with bilingual regression tests.
 - Fixed UI, phone, social, and vehicle text. Kept product names together through right-to-left layout and added a whole-pack runtime token comparison against the bilingual source.
-- Preserved singular address in a Spanish social reply and corrected two phrases in a book excerpt.
-- Require an exact source-text match before translating the cruise-control readout. Preserve unrelated native text sharing the same key.
+- Matched all three cruise-control messages to their exact original text before applying the Arabic HUD label.
+- Kept a photography reply singular and corrected agreement and register in a book excerpt.
 - Published the protagonist and heartbeat together. Preserved the last confirmed slot during short VISE gaps and added game-build and asset preflight checks before activating localization.
 - Replaced the Windows installer with a folder picker, explicit support for common port layouts, rollback, and post-install file verification. Existing configuration stays intact.
 

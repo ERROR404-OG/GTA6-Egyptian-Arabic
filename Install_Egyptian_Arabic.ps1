@@ -9,12 +9,13 @@ param(
     [string]$Font = 'Cairo',
     [ValidateSet('Auto', 'Male', 'Female')]
     [string]$Gender = 'Auto',
-    [switch]$NativeModPort
+    [switch]$NativeModPort,
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-$Version = '2.4.0 Preview 26'
+$Version = '2.4.0 Preview 29'
 $Config = 'mods\gta6_arabic_fr.ini'
 $Dll = 'mods\gta6_arabic_fr.dll'
 $PackageFiles = @(
@@ -225,6 +226,167 @@ function Set-VerifiedInstallerFile([string]$Staged, [string]$Destination, [strin
     }
 }
 
+function Get-ModBackupRecords([string]$Root) {
+    $backupRoot = Join-Path $Root '.gta6-egyptian-arabic-backups'
+    Assert-PlainPath $Root $backupRoot
+    if (-not [System.IO.Directory]::Exists($backupRoot)) { return @() }
+    $records = [System.Collections.Generic.List[object]]::new()
+    $journals = foreach ($dir in @(Get-ChildItem -LiteralPath $backupRoot -Directory -Force)) {
+        $manifestPath = Join-Path $dir.FullName 'backup.json'
+        Assert-PlainPath $Root $manifestPath
+        if (Test-LocalFile $manifestPath) { Get-Item -LiteralPath $manifestPath -Force }
+    }
+    # Directory timestamps can change when a user browses or adds a file.
+    # A successful uninstall ends the previous ownership history.
+    foreach ($journal in @($journals | Sort-Object LastWriteTimeUtc -Descending)) {
+        $manifestPath = $journal.FullName
+        $manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json
+        if ($manifest.PSObject.Properties.Name -contains 'Uninstalled' -and $manifest.Uninstalled -eq $true) { break }
+        if ($null -eq $manifest.Files) { throw "Invalid mod backup: $manifestPath" }
+        foreach ($row in @($manifest.Files)) {
+            $before = [string]$row.Before
+            if (($before -and $before -notmatch '\A[0-9a-f]{64}\z') -or [string]$row.After -notmatch '\A[0-9a-f]{64}\z') {
+                throw "Invalid mod backup hashes: $manifestPath"
+            }
+            $records.Add([PSCustomObject]@{
+                RelativePath = [string]$row.RelativePath
+                Before = $before
+                After = [string]$row.After
+                ManifestDirectory = $journal.DirectoryName
+            })
+        }
+    }
+    return $records.ToArray()
+}
+
+function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLockPath, [hashtable]$ExpectedHashes) {
+    $id = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $installerLock = $null
+    $portLock = $null
+    $actions = [System.Collections.Generic.List[object]]::new()
+    $applied = [System.Collections.Generic.List[object]]::new()
+    $skipped = [System.Collections.Generic.List[string]]::new()
+    $receipt = Join-Path $Root ".gta6-egyptian-arabic-backups\$id\backup.json"
+    $receiptStage = "$receipt.stage"
+    try {
+        foreach ($path in @($LockPath, $PortLockPath, $receipt)) { Assert-PlainPath $Root $path }
+        if (Test-LocalFile $PortLockPath) { $portLock = [System.IO.File]::Open($PortLockPath, 'Open', 'Read', 'None') }
+        $installerLock = [System.IO.File]::Open($LockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        $records = @(Get-ModBackupRecords $Root)
+        foreach ($member in $PackageFiles) {
+            $target = Join-Path $Root $member
+            Assert-PlainPath $Root $target
+            if (-not (Test-LocalFile $target)) { continue }
+            $currentHash = Get-InstallerHash $target
+            # Walk consecutive installs for this path, newest first. Other
+            # files may have changed in between. Stop at any external edit.
+            $history = @($records | Where-Object { $_.RelativePath -eq $member })
+            $record = $null
+            $cursor = $currentHash
+            foreach ($revision in $history) {
+                if ($revision.After -ine $cursor) { break }
+                $record = $revision
+                $cursor = $revision.Before
+                if (-not $cursor) { break }
+            }
+            $kind = $null
+            $source = $null
+            $before = $null
+            if ($record) {
+                $before = $record.Before
+                if ($before) {
+                    $source = Join-Path $record.ManifestDirectory $member
+                    Assert-PlainPath $Root $source
+                    if (-not (Test-LocalFile $source) -or (Get-InstallerHash $source) -ine $before) {
+                        throw "Backup checksum mismatch for $member."
+                    }
+                    $kind = 'restore'
+                } else { $kind = 'remove' }
+            } elseif (-not $history.Count -and $ExpectedHashes.ContainsKey($member) -and $currentHash -ieq ([string]$ExpectedHashes[$member])) {
+                # A package installed without our backup metadata is safe to remove
+                # only when the bytes still equal this release's verified payload.
+                # The INI is special.  Installation deliberately preserves any
+                # pre-existing settings file, so matching package bytes alone do
+                # not prove that this installer created it.  Keep it when there
+                # is no recorded install transaction for that path.
+                if ($member -eq $Config) {
+                    $skipped.Add($member)
+                    continue
+                }
+                $kind = 'remove'
+            } else {
+                $skipped.Add($member)
+                continue
+            }
+            $rollback = "$target.$id.uninstall.previous"
+            $action = [PSCustomObject]@{
+                RelativePath = $member; Target = $target; Kind = $kind; Before = $before
+                Source = $source; Stage = "$target.$id.uninstall.stage"; Rollback = $rollback; Current = $currentHash
+            }
+            $actions.Add($action)
+            if ($kind -eq 'restore') {
+                Copy-InstallerFile $source $action.Stage
+                if ((Get-InstallerHash $action.Stage) -ine $before) { throw "Restore staging checksum failed for $member." }
+            }
+        }
+        if ($actions.Count -or $records.Count) {
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt)) | Out-Null
+            [IO.File]::WriteAllText($receiptStage, (@{ Version = $Version; Uninstalled = $true; Files = @() } | ConvertTo-Json))
+        }
+        Assert-PortClosed $Root
+        foreach ($action in $actions) {
+            if ((Get-InstallerHash $action.Target) -ine $action.Current) { throw "File changed during removal: $($action.RelativePath)" }
+            if ($action.Kind -eq 'restore') {
+                Set-VerifiedInstallerFile $action.Stage $action.Target $action.Rollback
+                $applied.Add($action)
+                if ((Get-InstallerHash $action.Target) -ine $action.Before) { throw "Restore verification failed for $($action.RelativePath)." }
+            } else {
+                [System.IO.File]::Move($action.Target, $action.Rollback)
+                $applied.Add($action)
+                if (Test-LocalFile $action.Target) { throw "Removal verification failed for $($action.RelativePath)." }
+            }
+            if ((Get-InstallerHash $action.Rollback) -ine $action.Current) { throw "File changed during removal: $($action.RelativePath)" }
+        }
+        if ($actions.Count -or $records.Count) { [IO.File]::Move($receiptStage, $receipt) }
+    } catch {
+        $failure = $_.Exception.Message
+        $rollbackFailures = [System.Collections.Generic.List[string]]::new()
+        for ($i = $applied.Count - 1; $i -ge 0; $i--) {
+            $action = $applied[$i]
+            try {
+                if ($action.Kind -eq 'restore') {
+                    Set-VerifiedInstallerFile $action.Rollback $action.Target $action.Stage
+                } else { [IO.File]::Move($action.Rollback, $action.Target) }
+                if ((Get-InstallerHash $action.Target) -ine $action.Current) { throw 'Rollback verification failed.' }
+            } catch {
+                $rollbackFailures.Add($action.Rollback)
+                $action.Rollback = $null # Keep the original file for manual recovery.
+            }
+        }
+        if ($rollbackFailures.Count) { throw "$failure Automatic uninstall rollback failed for $($rollbackFailures -join ', ')." }
+        throw "$failure No committed uninstall changes remain."
+    } finally {
+        if (Test-LocalFile $receiptStage) {
+            try { [IO.File]::Delete($receiptStage) } catch { Write-Warning "Could not remove scratch file: $receiptStage" }
+        }
+        foreach ($action in $actions) {
+            foreach ($file in @($action.Stage, $action.Rollback)) {
+                if ($file -and (Test-LocalFile $file)) {
+                    try { [System.IO.File]::Delete($file) } catch { Write-Warning "Could not remove uninstall scratch file: $file" }
+                }
+            }
+        }
+        if ($installerLock) { $installerLock.Dispose() }
+        if ($portLock) { $portLock.Dispose() }
+    }
+    $restored = @($actions | Where-Object Kind -eq 'restore' | ForEach-Object RelativePath)
+    $removed = @($actions | Where-Object Kind -eq 'remove' | ForEach-Object RelativePath)
+    Write-Host ("Removed {0} mod files and restored {1} previous files." -f $removed.Count, $restored.Count)
+    if ($skipped.Count) { Write-Host ("Kept {0} files with unknown or user-edited bytes: {1}" -f $skipped.Count, ($skipped -join ', ')) }
+    Write-Host 'Port settings, launcher files, and F12Screenshot were left untouched.'
+    Write-Host 'Backup directories were retained for manual recovery.'
+}
+
 try {
     Write-Host "GTA VI Egyptian Arabic v$Version | By ERROR404"
     Write-Host 'For GTA VI Xbox Series build 1.0.2.1 and a compatible Windows x64 native DLL loader.'
@@ -262,6 +424,10 @@ try {
     $id = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $lockPath = Join-Path $root '.gta6-egyptian-arabic-install.lock'
     $portLockPath = Join-Path $root '.vodka-install.lock'
+    if ($Uninstall) {
+        Invoke-ModUninstall $root $lockPath $portLockPath $expectedHashes
+        exit 0
+    }
     $backup = Join-Path $root ".gta6-egyptian-arabic-backups\$id"
     $configTarget = Join-Path $root $Config
     foreach ($member in $PackageFiles) {
@@ -298,6 +464,12 @@ try {
                 Backup = $oldCopy; Before = $oldHash; After = $null
             }
             $work.Add($item)
+            # Keep a transaction record for a newly generated settings file as
+            # well.  The file has no previous bytes to copy, so create the
+            # backup directory explicitly before writing backup.json.
+            if (-not $oldHash) {
+                [System.IO.Directory]::CreateDirectory($backup) | Out-Null
+            }
             Copy-InstallerFile $source $part
             if ((Get-InstallerHash $part) -ne $sourceHash) { throw "Source copy verification failed: $member" }
             if ($member -eq $Config) {
