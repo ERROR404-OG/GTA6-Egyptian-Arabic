@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
@@ -10,12 +10,20 @@ param(
     [ValidateSet('Auto', 'Male', 'Female')]
     [string]$Gender = 'Auto',
     [switch]$NativeModPort,
+    [switch]$CheckUpdates,
+    [switch]$Prompt,
+    [switch]$EnableNativeMods,
     [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-$Version = '2.4.0 Preview 29'
+$Version = '2.4.0 Preview 31'
+$PayloadRoot = $PSScriptRoot
+$Update = $null
+$Sync = 'scripts\arabic_gender_sync.luau'
+$BinSync = "bin\$Sync"
+$LauncherConfig = 'lmb.toml'
 $Config = 'mods\gta6_arabic_fr.ini'
 $Dll = 'mods\gta6_arabic_fr.dll'
 $PackageFiles = @(
@@ -25,7 +33,7 @@ $PackageFiles = @(
     'mods\arabic_data\ar_subtitles_only.speakers.tsv'
     'mods\arabic_data\fonts\ar_font_cairo_comfort.bin'
     'mods\arabic_data\fonts\ar_font_tajawal_comfort.bin'
-    'scripts\arabic_gender_sync.luau'
+    $Sync
     $Dll
     $Config
 )
@@ -40,8 +48,14 @@ function Get-PortFolder([string]$InputPath) {
     $selected = Get-Item -LiteralPath $pathValue -Force
     if (-not $selected.PSIsContainer) { $selected = $selected.Directory }
     if ($selected.Name -ieq 'mods') { $selected = $selected.Parent }
-    if ($selected.Name -ieq 'bin' -and (Test-LocalFile (Join-Path $selected.Parent.FullName 'larp-launcher.exe'))) {
+    if ($selected.Name -ieq 'bin' -and (Test-LocalFile (Join-Path $selected.FullName 'larp.exe'))) {
         $selected = $selected.Parent
+    }
+    if (-not (Get-PortLayout $selected.FullName) -and
+        -not [IO.Directory]::Exists((Join-Path $selected.FullName 'mods')) -and
+        [IO.Directory]::Exists((Join-Path $selected.FullName 'bin\mods')) -and
+        @(Get-ChildItem -LiteralPath (Join-Path $selected.FullName 'bin') -File -Filter '*.exe').Count) {
+        $selected = Get-Item -LiteralPath (Join-Path $selected.FullName 'bin')
     }
     return $selected.FullName
 }
@@ -49,10 +63,38 @@ function Get-PortFolder([string]$InputPath) {
 function Get-PortLayout([string]$Root) {
     if (Test-LocalFile (Join-Path $Root 'vodka.exe')) { return 'VODKA' }
     if ((Test-LocalFile (Join-Path $Root 'larp.exe')) -or (Test-LocalFile (Join-Path $Root 'larpcity.exe'))) { return 'LARP' }
-    if ((Test-LocalFile (Join-Path $Root 'larp-launcher.exe')) -and (Test-LocalFile (Join-Path $Root 'bin\larp.exe'))) {
+    if (Test-LocalFile (Join-Path $Root 'bin\larp.exe')) {
         return 'LARP (bin)'
     }
+    foreach ($exe in 'tequila','whiskey','kovak','jaxe','yotikz','victory') {
+        if ((Test-LocalFile (Join-Path $Root "$exe.exe")) -and
+            [IO.Directory]::Exists((Join-Path $Root 'mods'))) { return "$exe (native mods)" }
+    }
     return $null
+}
+
+# Only change the single existing switch in LarpMoreBetter's [mods] table.
+# A missing, repeated or non-boolean field is not a supported configuration.
+function Get-CleanLaunchEdit([string]$Path) {
+    if (-not (Test-LocalFile $Path)) { return }
+    $raw = [IO.File]::ReadAllBytes($Path)
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $body = $utf8.GetString($raw)
+    $section = $false
+    $positions = @()
+    foreach ($line in [regex]::Matches($body, '(?m)^[^\r\n]*')) {
+        $value = $line.Value.TrimStart([char]0xfeff)
+        if ($value -match '^\s*\[') { $section = $value -cmatch '^\s*\[mods\]\s*(?:#.*)?$' }
+        if ($section -and $value -cmatch '^\s*clean_launch\s*=') {
+            $found = [regex]::Match($line.Value,'^\s*clean_launch\s*=\s*(true|false)\s*(?:#.*)?$')
+            if (-not $found.Success) { throw 'Check the Clean Launch setting in LARP before installing.' }
+            $positions += $line.Index + $found.Groups[1].Index
+        }
+    }
+    if ($positions.Count -gt 1) { throw 'Ambiguous Clean Launch settings in lmb.toml.' }
+    if ($positions.Count -eq 1 -and $body.Substring($positions[0], 4) -ceq 'true') {
+        return $body.Remove($positions[0], 4).Insert($positions[0], 'false')
+    }
 }
 
 function Test-CustomPortFolder([string]$Root) {
@@ -138,8 +180,8 @@ function Get-InstallerHash([string]$Path) {
 }
 
 function Assert-PackagePayload([string]$RelativePath) {
-    $source = Join-Path $PSScriptRoot $RelativePath
-    Assert-PlainPath $PSScriptRoot $source
+    $source = Join-Path $PayloadRoot $RelativePath
+    Assert-PlainPath $PayloadRoot $source
     if (-not (Test-LocalFile $source)) { throw "Missing $RelativePath. Extract the entire ZIP before running the installer." }
     $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($source))
     try {
@@ -175,21 +217,24 @@ function Assert-PackagePayload([string]$RelativePath) {
 }
 
 function Assert-PreviewManifest {
-    $path = Join-Path $PSScriptRoot 'Preview_Audit.json'
+    $path = Join-Path $PayloadRoot 'Preview_Audit.json'
     if (-not (Test-LocalFile $path)) {
         throw 'Missing Preview_Audit.json. Extract the entire release ZIP before running the installer.'
     }
-    Assert-PlainPath $PSScriptRoot $path
+    Assert-PlainPath $PayloadRoot $path
     $manifest = Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json
     if ($null -eq $manifest -or 'sha256' -notin $manifest.PSObject.Properties.Name -or
         $manifest.sha256 -isnot [pscustomobject]) {
         throw 'Invalid Preview_Audit.json. Extract the entire ZIP again.'
     }
+    if ($Update -and ('version' -notin $manifest.PSObject.Properties.Name -or $manifest.version -cne $Version)) {
+        throw "Downloaded package does not match the announced version $Version."
+    }
     $expectedHashes = @{}
     foreach ($member in $PackageFiles) {
         $entry = $manifest.sha256.PSObject.Properties[$member.Replace('\', '/')]
         if ($null -eq $entry -or $entry.Value -isnot [string] -or $entry.Value -notmatch '\A[0-9a-f]{64}\z' -or
-            (Get-InstallerHash (Join-Path $PSScriptRoot $member)) -ine $entry.Value) {
+            (Get-InstallerHash (Join-Path $PayloadRoot $member)) -ine $entry.Value) {
             throw "Package checksum mismatch for $member. Extract the entire ZIP again."
         }
         $expectedHashes[$member] = $entry.Value
@@ -249,6 +294,7 @@ function Get-ModBackupRecords([string]$Root) {
                 throw "Invalid mod backup hashes: $manifestPath"
             }
             $records.Add([PSCustomObject]@{
+                Version = if ($manifest.PSObject.Properties.Name -contains 'Version') { [string]$manifest.Version } else { '' }
                 RelativePath = [string]$row.RelativePath
                 Before = $before
                 After = [string]$row.After
@@ -273,7 +319,13 @@ function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLock
         if (Test-LocalFile $PortLockPath) { $portLock = [System.IO.File]::Open($PortLockPath, 'Open', 'Read', 'None') }
         $installerLock = [System.IO.File]::Open($LockPath, 'OpenOrCreate', 'ReadWrite', 'None')
         $records = @(Get-ModBackupRecords $Root)
-        foreach ($member in $PackageFiles) {
+        $targets = @($PackageFiles)
+        foreach ($extra in @($BinSync, $LauncherConfig)) {
+            if ($extra -notin $targets -and @($records | Where-Object RelativePath -eq $extra).Count) {
+                $targets += $extra
+            }
+        }
+        foreach ($member in $targets) {
             $target = Join-Path $Root $member
             Assert-PlainPath $Root $target
             if (-not (Test-LocalFile $target)) { continue }
@@ -292,6 +344,10 @@ function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLock
             $kind = $null
             $source = $null
             $before = $null
+            if ($member -eq $LauncherConfig -and (-not $record -or -not $record.Before)) {
+                $skipped.Add($member)
+                continue
+            }
             if ($record) {
                 $before = $record.Before
                 if ($before) {
@@ -383,7 +439,7 @@ function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLock
     $removed = @($actions | Where-Object Kind -eq 'remove' | ForEach-Object RelativePath)
     Write-Host ("Removed {0} mod files and restored {1} previous files." -f $removed.Count, $restored.Count)
     if ($skipped.Count) { Write-Host ("Kept {0} files with unknown or user-edited bytes: {1}" -f $skipped.Count, ($skipped -join ', ')) }
-    Write-Host 'Port settings, launcher files, and F12Screenshot were left untouched.'
+    Write-Host 'Settings.ini, launcher-config.json and F12Screenshot were left untouched.'
     Write-Host 'Backup directories were retained for manual recovery.'
 }
 
@@ -393,10 +449,19 @@ try {
     if (-not [System.Environment]::Is64BitOperatingSystem) { throw 'This mod requires 64-bit Windows.' }
     if ($NativeModPort -and -not $PortPath) { throw 'Use -NativeModPort with an explicit -PortPath.' }
 
+    $updateScript = Join-Path $PSScriptRoot 'Update_Egyptian_Arabic.ps1'
+    Assert-PlainPath $PSScriptRoot $updateScript
+    if (-not (Test-LocalFile $updateScript)) { throw 'Missing Update_Egyptian_Arabic.ps1. Extract the whole ZIP.' }
+    . $updateScript
+    if ($CheckUpdates -and -not $Uninstall -and $env:GTA6_ARABIC_OFFLINE -ne '1') {
+        Write-Host 'Checking GitHub for updates...'
+        $Update = Invoke-ArabicUpdate $Version $PackageFiles
+        if ($Update) { $PayloadRoot = $Update.Directory; $Version = $Update.Version }
+    }
     foreach ($member in $PackageFiles) { Assert-PackagePayload $member }
     $expectedHashes = Assert-PreviewManifest
-    $interactive = -not $PortPath
-    if ($interactive) { $PortPath = Select-PortFolder }
+    $interactive = $Prompt -or -not $PortPath
+    if (-not $PortPath) { $PortPath = Select-PortFolder }
     if (-not $PortPath) { Write-Host 'Installation cancelled.'; exit 0 }
     $root = Get-PortFolder $PortPath
     if ($root.TrimEnd('\') -ieq ([System.IO.Path]::GetPathRoot($root)).TrimEnd('\')) {
@@ -404,7 +469,10 @@ try {
     }
     $layout = Get-PortLayout $root
     if (-not $layout) {
-        if (-not (Test-CustomPortFolder $root)) { throw 'A compatible port executable and native mods folder could not be found here.' }
+        $existing = Test-CustomPortFolder $root
+        if (-not $existing -and -not ($interactive -and @(Get-ChildItem -LiteralPath $root -Filter '*.exe' -File | Where-Object Name -ne 'F12Screenshot.exe').Count)) {
+            throw 'A compatible port executable and native mods folder could not be found here.'
+        }
         if ($interactive) {
             $confirmed = Read-Host 'Unrecognized port. Type YES if this port loads Windows x64 DLLs from its root mods folder'
             if ($confirmed -ine 'yes') { Write-Host 'Installation cancelled.'; exit 0 }
@@ -414,10 +482,10 @@ try {
         $layout = 'custom native mod port'
     }
     if ($root -ieq $PSScriptRoot) { throw 'Extract the mod into a separate folder and choose the game port folder.' }
-    if ($layout -eq 'LARP (bin)' -and (Test-LocalFile (Join-Path $root "bin\$Dll"))) {
+    if (-not $Uninstall -and $layout -eq 'LARP (bin)' -and (Test-LocalFile (Join-Path $root "bin\$Dll"))) {
         throw 'LARP already has this DLL under bin\mods. Move or disable that duplicate before installing in root mods.'
     }
-    if ($env:LARP_NO_MODS -eq '1') { Write-Warning 'This shell has LARP_NO_MODS=1. Enable native mods in the launcher before playing.' }
+    if ($layout -like 'LARP*' -and $env:LARP_NO_MODS -eq '1' -and -not $Uninstall) { throw 'This shell has LARP_NO_MODS=1. Enable native mods first.' }
     Write-Host "Target: $root ($layout)"
     Assert-PortClosed $root
 
@@ -427,6 +495,35 @@ try {
     if ($Uninstall) {
         Invoke-ModUninstall $root $lockPath $portLockPath $expectedHashes
         exit 0
+    }
+    $binHost = (Test-LocalFile (Join-Path $root 'bin\vise_core.dll')) -or
+        ($layout -eq 'LARP (bin)' -and -not (Test-LocalFile (Join-Path $root 'vise_core.dll')))
+    $scriptHost = $root
+    if ($binHost) {
+        $scriptHost = Join-Path $root 'bin'
+        $PackageFiles = @($PackageFiles | Where-Object { $_ -ne $Sync }) + $BinSync
+        # Keep previous managed copies current and removable on upgrades.
+        if (Test-LocalFile (Join-Path $root $Sync)) {
+            $owned = @(Get-ModBackupRecords $root | Where-Object RelativePath -eq $Sync)
+            if ($owned.Count -and $owned[0].After -eq (Get-InstallerHash (Join-Path $root $Sync))) {
+                $PackageFiles += $Sync
+            }
+        }
+    }
+    $tomlPath = Join-Path $root $LauncherConfig
+    $tomlHash = $null
+    if ($layout -eq 'LARP (bin)' -and (Test-LocalFile $tomlPath)) {
+        Assert-PlainPath $root $tomlPath
+        $tomlHash = Get-InstallerHash $tomlPath
+        $tomlEdit = Get-CleanLaunchEdit $tomlPath
+        if ($tomlEdit) {
+            if ($interactive -and -not $EnableNativeMods) {
+                $answer = Read-Host 'Clean Launch blocks native mods. Turn it off for this port? All enabled mods may load. [Y/N]'
+                $EnableNativeMods = $answer -in @('Y','Yes')
+            }
+            if (-not $EnableNativeMods) { throw 'Clean Launch blocks mods. Turn it off in LARP > Mods, or install with -EnableNativeMods.' }
+            $PackageFiles += $LauncherConfig
+        }
     }
     $backup = Join-Path $root ".gta6-egyptian-arabic-backups\$id"
     $configTarget = Join-Path $root $Config
@@ -448,14 +545,22 @@ try {
             $portLock = [System.IO.File]::Open($portLockPath, 'Open', 'Read', 'None')
         }
         $installerLock = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        $history = @(Get-ModBackupRecords $root)
+        if ($history.Count -and $history[0].Version -match '^\d+\.\d+\.\d+( Preview \d+)?$' -and
+            (ConvertTo-ArabicVersion $history[0].Version) -gt (ConvertTo-ArabicVersion $Version)) {
+            throw "A newer release is already installed ($($history[0].Version)). Skipping downgrade."
+        }
         $keptConfig = Test-LocalFile $configTarget
         foreach ($member in $PackageFiles) {
             if ($member -eq $Config -and $keptConfig) { continue }
-            $source = Join-Path $PSScriptRoot $member
+            $sourceMember = if ($member -eq $BinSync) { $Sync } else { $member }
+            $source = Join-Path $PayloadRoot $sourceMember
             $target = Join-Path $root $member
             $oldHash = if (Test-LocalFile $target) { Get-InstallerHash $target } else { $null }
-            $sourceHash = $expectedHashes[$member]
-            if ($oldHash -and $oldHash -eq $sourceHash) { continue }
+            $sourceHash = $expectedHashes[$sourceMember]
+            if ($member -eq $LauncherConfig) {
+                if ($oldHash -ne $tomlHash) { throw 'LARP settings changed. Please try again.' }
+            } elseif ($oldHash -and $oldHash -eq $sourceHash) { continue }
             $part = "$target.$id.stage"
             $previous = "$target.$id.previous"
             $oldCopy = Join-Path $backup $member
@@ -470,8 +575,12 @@ try {
             if (-not $oldHash) {
                 [System.IO.Directory]::CreateDirectory($backup) | Out-Null
             }
-            Copy-InstallerFile $source $part
-            if ((Get-InstallerHash $part) -ne $sourceHash) { throw "Source copy verification failed: $member" }
+            if ($member -eq $LauncherConfig) {
+                [IO.File]::WriteAllText($part, $tomlEdit, [Text.UTF8Encoding]::new($false))
+            } else {
+                Copy-InstallerFile $source $part
+                if ((Get-InstallerHash $part) -ne $sourceHash) { throw "Source copy verification failed: $member" }
+            }
             if ($member -eq $Config) {
                 $original = [System.IO.File]::ReadAllText($part)
                 $subs = ($Mode -eq 'SubtitlesOnly').ToString().ToLowerInvariant()
@@ -544,9 +653,21 @@ try {
         Write-Host "New settings: $Mode, $Font font, gender $Gender."
     }
     if ([System.IO.Directory]::Exists($backup)) { Write-Host "Backup of replaced files: $backup" }
-    Write-Host 'Launch the port with native mods enabled. Enable arabic_gender_sync.luau if your port uses VISE Luau.'
+    Write-Host "Package v$Version. Launch the port with native mods enabled."
+    if ((Test-LocalFile (Join-Path $scriptHost 'vise_core.dll')) -and (Test-LocalFile (Join-Path $scriptHost 'plugins\vise-luau.asi'))) {
+        Write-Host "Optional player sync: $scriptHost\$Sync. Enable this script in VISE."
+    } else {
+        Write-Host 'No VISE Luau found. Arabic works with the native loader. For fixed player address set gender_engine = male or female in the mod INI.'
+    }
+    if (Select-String -LiteralPath $configTarget -Pattern '^\s*enabled\s*=\s*(false|off|0)\b' -Quiet) {
+        Write-Warning 'Your existing mod INI disables Arabic. Set enabled = true to activate it.'
+    }
+    Write-Host 'In-game activation is confirmed only by "Arabic active" in mods\gta6_arabic_fr.log.'
     exit 0
 } catch {
     Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+} finally {
+    if ($Update) { Clear-ArabicPayload $Update.Directory }
 }
+

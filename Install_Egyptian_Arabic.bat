@@ -6,18 +6,24 @@ if /I "%~1"=="/uninstall" (
     if "%~2"=="" (
         "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Uninstall
     ) else (
-        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -PortPath "%~2" -Uninstall
+        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -PortPath "%~2" -Prompt -Uninstall
     )
 ) else if /I "%~1"=="-Uninstall" (
     if "%~2"=="" (
         "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Uninstall
     ) else (
-        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -PortPath "%~2" -Uninstall
+        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -PortPath "%~2" -Prompt -Uninstall
+    )
+) else if /I "%~1"=="/offline" (
+    if "%~2"=="" (
+        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Prompt
+    ) else (
+        "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Prompt -PortPath "%~2"
     )
 ) else if "%~1"=="" (
-    "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1"
+    "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Prompt -CheckUpdates
 ) else (
-    "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -PortPath "%~1"
+    "%POWERSHELL%" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -Prompt -CheckUpdates -PortPath "%~1"
 )
 set "RESULT=%ERRORLEVEL%"
 echo.

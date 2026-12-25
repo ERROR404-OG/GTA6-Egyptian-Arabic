@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.4.0 Preview 31
+
+- Updated 638 full-pack entries and 632 subtitle-pack entries against Preview 30. Fixed mismatched verb endings in street dialogue, singular instructions, literal uses of “jump” and a call from Lucia to Jason.
+- Added a GitHub Latest check on installer launch, SHA-256 verified downloads, cache reuse, an offline switch and protection against older packages replacing a newer recorded install.
+- Added LarpMoreBetter configuration detection, opt-in handling of Clean Launch and support for its bin-hosted player sync script. VISE is optional for installation.
+- See [installation](INSTALL.md) and [QA coverage and limits](QA_v2.4.0_preview_31.md).
+
+## v2.4.0 Preview 30
+
+- Adjusted 17 entries against Preview 29, including slang and literal phrasing.
+
+## v2.4.0 Preview 29
+
+- Revised 1,604 entries against Preview 28. Improved listener agreement and restoration across partial updates.
+
+## v2.4.0 Preview 28
+
+- Improved recognition of copied subtitle text and revised plural forms and first-person dialogue.
+
 ## v2.4.0 Preview 26
 
 - Rewrote the bus fight challenge and related street dialogue. Preserved literal instructions where someone actually jumps.
