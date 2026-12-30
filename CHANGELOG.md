@@ -2,7 +2,7 @@
 
 ## v2.4.0 Preview 33
 
-- Compared with Preview 31, 483 full-pack entries changed, including 431 entries in the subtitle subset. The design name “Home Street Home” was updated in both packs. Reviewed 24 collectible descriptions for consistent names, award years and gender agreement.
+- Compared with Preview 31, 484 full-pack entries changed, including 432 entries in the subtitle subset. A final local audit corrected one shared line (0x380800D5) so its address to both protagonists stays plural, matching the source. The design name “Home Street Home” was updated in both packs. Reviewed 24 collectible descriptions for consistent names, award years and gender agreement.
 - Reworded seven dialogue lines shared by both protagonists to avoid assumptions about the listener. Shortened a phone comment and clarified the settings for threat indicators and muting when switching windows.
 - Added `/suspectnative` and `-ScanSuspectNative -Json` for read-only discovery of installed Suspect Native v3.2.0. Detection checks the launcher configuration, latest launch record, bootstrap digest and component paths. Direct launching and bulk installation remain disabled for the installed Native layout.
 - Added read-only discovery, optional bulk installation, per-port reporting and separate recovery records. The installer checks for disabled mod loading and rejects older Yotikz builds without mod support.
