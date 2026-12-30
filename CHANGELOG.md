@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.0 Preview 33
+
+- Compared with Preview 31, 438 full-pack entries changed, including 423 subtitle entries. The other 15 changes cover the mission-only subtitle option, phone text, collectible cards, rail directions and a destination address.
+- Added read-only discovery, optional bulk installation, per-port reporting and separate recovery records. The installer checks for disabled mod loading and rejects older Yotikz builds without mod support.
+- Added session launch support for compatible classic engines and the Coroq and Kelvaroq launcher interfaces. Experimental native renderers remain unverified.
+- Verified startup and all 15 font chunks on 14 isolated offline targets. See [the test report](QA_v2.4.0_preview_33.md) for limits and [the setup guide](INSTALL.md) for the correct launcher mode.
+
 ## v2.4.0 Preview 31
 
 - Updated 638 full-pack entries and 632 subtitle-pack entries against Preview 30. Fixed mismatched verb endings in street dialogue, singular instructions, literal uses of “jump” and a call from Lucia to Jason.

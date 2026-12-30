@@ -13,12 +13,18 @@ param(
     [switch]$CheckUpdates,
     [switch]$Prompt,
     [switch]$EnableNativeMods,
+    [string]$ScanPorts,
+    [switch]$InstallAll,
+    [switch]$Json,
+    [string]$PlayTitle,
+    [ValidateSet('series-s','series-x')]
+    [string]$ConsoleModel = 'series-s',
     [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-$Version = '2.4.0 Preview 31'
+$Version = '2.4.0 Preview 33'
 $PayloadRoot = $PSScriptRoot
 $Update = $null
 $Sync = 'scripts\arabic_gender_sync.luau'
@@ -48,7 +54,15 @@ function Get-PortFolder([string]$InputPath) {
     $selected = Get-Item -LiteralPath $pathValue -Force
     if (-not $selected.PSIsContainer) { $selected = $selected.Directory }
     if ($selected.Name -ieq 'mods') { $selected = $selected.Parent }
-    if ($selected.Name -ieq 'bin' -and (Test-LocalFile (Join-Path $selected.FullName 'larp.exe'))) {
+    # Selecting a generated native executable or an engine must resolve to its
+    # owning launcher. Never install a second DLL into a generated game folder.
+    if ($selected.Name -ieq 'native' -and $selected.Parent) {
+        $owner = $selected.Parent
+        if ($owner.Name -ieq 'bin' -and $owner.Parent) { $owner = $owner.Parent }
+        if (Get-PortLayout $owner.FullName) { $selected = $owner }
+    }
+    if ($selected.Name -ieq 'bin' -and $selected.Parent -and
+        (Get-PortLayout $selected.Parent.FullName) -in @('LARP (bin)','LARP (direct)','Clancy','Jaxe','Yotikz')) {
         $selected = $selected.Parent
     }
     if (-not (Get-PortLayout $selected.FullName) -and
@@ -62,15 +76,242 @@ function Get-PortFolder([string]$InputPath) {
 
 function Get-PortLayout([string]$Root) {
     if (Test-LocalFile (Join-Path $Root 'vodka.exe')) { return 'VODKA' }
+    if ((Test-LocalFile (Join-Path $Root 'larp.exe')) -and
+        ((Test-LocalFile (Join-Path $Root 'larp-launcher.exe')) -or (Test-LocalFile (Join-Path $Root 'larp-manifest.json')))) {
+        return 'LARP (direct)'
+    }
     if ((Test-LocalFile (Join-Path $Root 'larp.exe')) -or (Test-LocalFile (Join-Path $Root 'larpcity.exe'))) { return 'LARP' }
     if (Test-LocalFile (Join-Path $Root 'bin\larp.exe')) {
         return 'LARP (bin)'
+    }
+    foreach ($profile in $PortProfiles) {
+        if ((Test-LocalFile (Join-Path $Root $profile.Engine)) -and
+            (Test-LocalFile (Join-Path $Root $profile.Launcher))) { return $profile.Name }
     }
     foreach ($exe in 'tequila','whiskey','kovak','jaxe','yotikz','victory') {
         if ((Test-LocalFile (Join-Path $Root "$exe.exe")) -and
             [IO.Directory]::Exists((Join-Path $Root 'mods'))) { return "$exe (native mods)" }
     }
     return $null
+}
+
+# Names are display labels only. Identify a distribution by its files, including
+# the matching launcher, so a renamed/portable folder works on a fresh install.
+$PortProfiles = @(
+    [pscustomobject]@{Name='VODKA Continued'; Engine='vodka-continued.exe'; Launcher='vodka-continued-launcher.exe'; Disable='LARP_NO_MODS'}
+    [pscustomobject]@{Name='Tequila'; Engine='tequila.exe'; Launcher='tequila-launcher.exe'; Disable='LARP_NO_MODS'}
+    [pscustomobject]@{Name='Whiskey'; Engine='whiskey.exe'; Launcher='whiskey-launcher.exe'; Disable='LARP_NO_MODS'}
+    [pscustomobject]@{Name='Kovak'; Engine='kovak.exe'; Launcher='kovak-launcher.exe'; Disable='KOVAK_NO_MODS'}
+    [pscustomobject]@{Name='Suspect'; Engine='victory-suspect.exe'; Launcher='VIctory-Suspect-Launcher.exe'; Disable='SUSPECT_NO_MODS'}
+    [pscustomobject]@{Name='Clancy'; Engine='bin\clancy.exe'; Launcher='Clancy Launcher.exe'; Disable='CLANCY_NO_MODS'}
+    [pscustomobject]@{Name='Jaxe'; Engine='bin\jaxe.exe'; Launcher='jaxe.ps1'; Disable='JAXE_NO_MODS'}
+    [pscustomobject]@{Name='Coroq'; Engine='native\coroq-engine.exe'; Launcher='Coroq.exe'; Disable=''}
+    [pscustomobject]@{Name='Kelvaroq'; Engine='native\kelvaroq-engine.exe'; Launcher='Kelvaroq.exe'; Disable=''}
+    [pscustomobject]@{Name='Yotikz'; Engine='bin\yotikz.exe'; Launcher='Yotikz.exe'; Disable='YOTIKZ_NO_MODS'}
+)
+
+function Test-YotikzMods([string]$Root) {
+    # Both 2.9 and 4.6.1 report 0.1.0. Check the actual loader capability
+    # without executing an unknown host. The upstream loader honors both switches.
+    $engine = Join-Path $Root 'bin\yotikz.exe'
+    Assert-PlainPath $Root $engine
+    if (-not (Test-PortEngine $engine)) { return $false }
+    $stream = [IO.File]::Open($engine, 'Open', 'Read', 'ReadWrite')
+    try {
+        $buffer = [byte[]]::new(65536)
+        $carry = ''
+        $yotikz = $false; $larp = $false
+        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $part = $carry + [Text.Encoding]::ASCII.GetString($buffer, 0, $count)
+            $yotikz = $yotikz -or $part.Contains('YOTIKZ_NO_MODS')
+            $larp = $larp -or $part.Contains('LARP_NO_MODS')
+            if ($yotikz -and $larp) { return $true }
+            $carry = $part.Substring([Math]::Max(0, $part.Length - 16))
+        }
+        return $false
+    } finally { $stream.Dispose() }
+}
+
+function Get-PortBlock([string]$Root, [string]$Layout) {
+    if ($Layout -eq 'Yotikz' -and -not (Test-YotikzMods $Root)) {
+        return 'Yotikz native mod support not found. Use an edition with the Mods tab (introduced in 3.0; tested layout 4.6.1).'
+    }
+    if ($Layout -and (Test-LocalFile (Join-Path $Root "bin\$Dll"))) {
+        return 'A duplicate DLL exists under bin\mods. Resolve it before installing in root mods.'
+    }
+    if (Test-LocalFile (Join-Path $Root "native\$Dll")) { return 'Duplicate DLL in native\mods.' }
+    if (Test-LocalFile (Join-Path $Root "bin\native\$Dll")) { return 'Duplicate DLL in bin\native\mods.' }
+    $names = @($PortProfiles | Where-Object Name -eq $Layout | ForEach-Object Disable)
+    if ($Layout -like 'LARP*' -or $Layout -in @('VODKA','Yotikz')) { $names += 'LARP_NO_MODS' }
+    if ($Layout -eq 'Suspect') { $names += 'SUSPECT_NATIVE_NO_MODS' }
+    foreach ($name in $names) {
+        if ($name -and [Environment]::GetEnvironmentVariable($name) -eq '1') { return "This shell has $name=1. Enable native mods first." }
+    }
+    if ($Layout -in @('Coroq','Kelvaroq') -and $env:LOCALAPPDATA -and
+        (Test-LocalFile (Join-Path $env:LOCALAPPDATA "$Layout\$Dll"))) {
+        return 'A second copy is in the launcher global mods folder. Keep only the per-game script hook.'
+    }
+}
+
+function Test-PortEngine([string]$Path) {
+    $file = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try {
+        $reader = [IO.BinaryReader]::new($file)
+        if ($file.Length -lt 128 -or $reader.ReadUInt16() -ne 0x5a4d) { return $false }
+        $file.Position = 60
+        $pe = $reader.ReadUInt32()
+        if ($pe -lt 64 -or $pe -gt ($file.Length - 26)) { return $false }
+        $file.Position = $pe
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { return $false }
+        $file.Position = $pe + 24
+        return $reader.ReadUInt16() -eq 0x20b
+    } finally { $file.Dispose() }
+}
+
+function Get-PortPlan([IO.DirectoryInfo]$Folder) {
+    $root = $Folder.FullName
+    $row = [pscustomobject]@{Name=$Folder.Name; Root=$root; Layout=''; Status='Skipped'; Reason='';
+        Method=''; Destination=''; LastLog='None'; LogVersion=''; Result='Not run'}
+    try {
+        if ($Folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked folder' }
+        if ((Test-LocalFile (Join-Path $root 'SixM.exe')) -and (Test-LocalFile (Join-Path $root 'sixm-install.json'))) {
+            $row.Layout = 'SixM'; $row.Reason = 'Managed multiplayer launcher; select its standalone offline host.'; return $row
+        }
+        $layout = Get-PortLayout $root
+        if (-not $layout) {
+            $row.Reason = if (@(Get-ChildItem -LiteralPath $root -Force | Select-Object -First 1).Count) { 'No recognized game port' } else { 'Empty folder' }
+            return $row
+        }
+        $row.Layout = $layout
+        $row.Method = if ($layout -in @('Coroq','Kelvaroq')) { 'Per-game script hook' } else { 'Native mods' }
+        $row.Destination = Join-Path $root $Dll
+        $profiles = @($PortProfiles | Where-Object { (Test-LocalFile (Join-Path $root $_.Engine)) -and (Test-LocalFile (Join-Path $root $_.Launcher)) })
+        $engines = @($profiles | ForEach-Object Engine)
+        foreach ($marker in 'vodka.exe','larp.exe','larpcity.exe','bin\larp.exe') {
+            if (Test-LocalFile (Join-Path $root $marker)) { $engines += $marker }
+        }
+        if ($engines.Count -ne 1) { throw 'Ambiguous or incomplete layout. Select one verified port manually.' }
+        foreach ($profile in $profiles) { Assert-PlainPath $root (Join-Path $root $profile.Launcher) }
+        $engine = Join-Path $root $engines[0]
+        Assert-PlainPath $root $engine
+        if (-not (Test-PortEngine $engine)) { throw 'Expected a Windows x64 game engine.' }
+        foreach ($member in ($PackageFiles + @($BinSync, 'mods\gta6_arabic_fr.log', $LauncherConfig))) {
+            $path = Join-Path $root $member
+            Assert-PlainPath $root $path
+            if ([IO.Directory]::Exists($path)) { throw "Directory blocks $member" }
+        }
+        $logPath = Join-Path $root 'mods\gta6_arabic_fr.log'
+        if (Test-LocalFile $logPath) {
+            $header = Get-Content -LiteralPath $logPath -Encoding UTF8 -TotalCount 1
+            if ($header -match 'gta6_arabic_fr v([\w.-]+) .*loaded from') {
+                $row.LogVersion = $Matches[1]
+                $row.LastLog = if (Select-String -LiteralPath $logPath -Pattern 'text: Arabic active \(' -Quiet) { 'Arabic active' } else { 'DLL only' }
+            }
+        }
+        $block = Get-PortBlock $root $layout
+        if ($block) {
+            if ($block -like 'Yotikz native mod support*') { $row.Method = 'No verified loader' }
+            throw $block
+        }
+        if ($layout -in @('LARP (bin)','LARP (direct)') -and (Get-CleanLaunchEdit (Join-Path $root $LauncherConfig))) {
+            throw 'Clean Launch enabled. Requires separate consent for this port.'
+        }
+        Assert-PortClosed $root
+        $row.Status = 'Ready'
+        if ($layout -in @('Coroq','Kelvaroq')) { $row.Reason = 'After install use -PlayTitle or register this per-game script hook in the launcher.' }
+        if ($layout -in @('Tequila','Clancy','Suspect','VODKA Continued')) { $row.Reason = 'Use the classic renderer. -PlayTitle selects it for one session.' }
+    } catch { $row.Status = 'Blocked'; $row.Reason = $_.Exception.Message }
+    return $row
+}
+
+function Start-ArabicGame([string]$Root, [string]$Layout, [string]$Title, [hashtable]$Hashes) {
+    # Use the documented session API. Never edit a global or per-game mod list.
+    $viaHook = $Layout -in @('Coroq','Kelvaroq')
+    $profile = $PortProfiles | Where-Object Name -eq $Layout
+    if (-not $profile -and $Layout -notin @('VODKA','LARP (bin)')) { throw 'Start this port with its own launcher.' }
+    if ($Layout -eq 'LARP (bin)' -and -not (Test-LocalFile (Join-Path $Root 'AmerLauncher.exe'))) { throw 'Start LARP with its own launcher.' }
+    $plan = Get-PortPlan (Get-Item -LiteralPath $Root)
+    if ($plan.Status -ne 'Ready') { throw $plan.Reason }
+    $game = Get-Item -LiteralPath $Title
+    if ($game.PSIsContainer) { $game = Get-Item -LiteralPath (Join-Path $game.FullName 'game_scarlett_master.exe') }
+    if ($game.PSIsContainer -or $game.Name -ine 'game_scarlett_master.exe' -or
+        (Get-InstallerHash $game.FullName) -ine 'e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993') {
+        throw 'Select the verified Xbox Series 1.0.2.1 game_scarlett_master.exe.'
+    }
+    $engineName = switch ($Layout) {
+        'VODKA' { 'vodka.exe' }
+        'LARP (bin)' { 'bin\larp.exe' }
+        default { $profile.Engine }
+    }
+    $engine = Join-Path $Root $engineName
+    Assert-PlainPath $Root $engine
+    if (-not (Test-PortEngine $engine)) { throw 'Expected a Windows x64 game engine.' }
+    foreach ($member in $PackageFiles) {
+        # Sync is optional and follows VISE, which may be under bin.
+        if ($member -eq $Sync) { continue }
+        $path = Join-Path $Root $member
+        Assert-PlainPath $Root $path
+        if (-not (Test-LocalFile $path) -or ($member -ne $Config -and (Get-InstallerHash $path) -ine $Hashes[$member])) {
+            throw "Install this release first. Missing or mismatched: $member"
+        }
+    }
+    $hookPath = Join-Path $Root $Dll
+    if ($viaHook -and $hookPath.Contains(';')) { throw 'The engine separates hooks with semicolons. Select a path without a semicolon.' }
+    if (Select-String -LiteralPath (Join-Path $Root $Config) -Pattern '^\s*enabled\s*=\s*(false|off|0)\b' -Quiet) { throw 'Arabic is disabled in the installed INI.' }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $engine
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($engine)
+    $start.Arguments = 'run "{0}" --console {1} --execute' -f $game.FullName,$ConsoleModel
+    $key = if ($viaHook) { $Layout.ToUpperInvariant() } elseif ($profile) { $profile.Disable -replace '_NO_MODS$','' } else { 'LARP' }
+    $start.EnvironmentVariables["${key}_GAME_DIR"] = $game.DirectoryName
+    if ($viaHook) { $start.EnvironmentVariables["${key}_LOAD_DLLS"] = $hookPath }
+    if ($Layout -in @('Clancy','Jaxe','Yotikz','LARP (bin)')) {
+        foreach ($folder in 'data','cache') {
+            $path = Join-Path $Root $folder
+            $variable = "${key}_$($folder.ToUpperInvariant())_DIR"
+            if (-not $start.EnvironmentVariables[$variable] -and [IO.Directory]::Exists($path)) {
+                Assert-PlainPath $Root $path
+                $start.EnvironmentVariables[$variable] = $path
+            }
+        }
+    }
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        Write-Host "Started $Layout for this session. Check mods\gta6_arabic_fr.log for Arabic active."
+        $child.WaitForExit()
+        if ($child.ExitCode -ne 0) { throw "Engine exited with code $($child.ExitCode)." }
+    } finally { $child.Dispose() }
+}
+
+function Invoke-PortScan([string]$Parent) {
+    $base = Get-Item -LiteralPath $Parent -Force
+    if (-not $base.PSIsContainer -or -not $base.Parent -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Select a real directory containing port folders, not a drive or link.'
+    }
+    $plans = @(Get-ChildItem -LiteralPath $base.FullName -Directory -Force | Sort-Object Name | ForEach-Object { Get-PortPlan $_ })
+    $done = @{}
+    foreach ($plan in $plans) {
+        if (-not $InstallAll -or $plan.Status -ne 'Ready') { continue }
+        $selection = Get-PortFolder $plan.Root
+        if ($selection -ine $plan.Root -or $done.ContainsKey($selection)) {
+            $plan.Status = 'Blocked'; $plan.Reason = 'Ambiguous target path'; continue
+        }
+        $done[$selection] = $true
+        # An isolated offline installer per port keeps locks, history, VISE and rollback independent.
+        $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $output = (& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -PortPath $selection -Mode $Mode -Font $Font -Gender $Gender) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or $output -notmatch 'Installed and verified|Already up to date') { $plan.Result = 'Failed'; $plan.Reason = $output; continue }
+        $plan.Result = if ($output.Contains('Already up to date')) { 'Unchanged' } else { 'Installed' }
+    }
+    if ($Json) { ConvertTo-Json -InputObject $plans -Depth 4 }
+    else {
+        foreach ($p in $plans) {
+            Write-Host ("[{0}] {1} | {2} | {3} | {4} {5} | {6} {7}" -f $p.Status,$p.Name,$p.Layout,$p.Method,$p.LastLog,$p.LogVersion,$p.Result,$p.Reason)
+        }
+        Write-Host 'Ready means installer layout only. LastLog refers to the previous launch. Check Arabic active on a fresh run.'
+    }
+    if ($InstallAll -and ($done.Count -eq 0 -or @($plans | Where-Object { $_.Status -eq 'Blocked' -or $_.Result -eq 'Failed' }).Count)) { exit 2 }
 }
 
 # Only change the single existing switch in LarpMoreBetter's [mods] table.
@@ -444,6 +685,19 @@ function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLock
 }
 
 try {
+    if ($PSBoundParameters.ContainsKey('PlayTitle') -and
+        (-not $PlayTitle -or -not $PortPath -or $Uninstall -or $NativeModPort -or $EnableNativeMods -or $CheckUpdates -or $Prompt -or $PSBoundParameters.ContainsKey('ScanPorts'))) {
+        throw 'Use -PlayTitle <game> only with an explicit -PortPath and optional -ConsoleModel.'
+    }
+    if ($PSBoundParameters.ContainsKey('ConsoleModel') -and -not $PlayTitle) { throw '-ConsoleModel requires -PlayTitle.' }
+    if ($PSBoundParameters.ContainsKey('ScanPorts')) {
+        if (-not $ScanPorts -or $PortPath -or $Uninstall -or $NativeModPort -or $EnableNativeMods -or $CheckUpdates -or $Prompt) {
+            throw 'Use -ScanPorts <parent> with only -Json or -InstallAll and new install preferences.'
+        }
+        Invoke-PortScan $ScanPorts
+        exit 0
+    }
+    if ($InstallAll -or $Json) { throw '-InstallAll and -Json require -ScanPorts <parent>.' }
     Write-Host "GTA VI Egyptian Arabic v$Version | By ERROR404"
     Write-Host 'For GTA VI Xbox Series build 1.0.2.1 and a compatible Windows x64 native DLL loader.'
     if (-not [System.Environment]::Is64BitOperatingSystem) { throw 'This mod requires 64-bit Windows.' }
@@ -468,6 +722,9 @@ try {
         throw 'Select a port folder inside the drive.'
     }
     $layout = Get-PortLayout $root
+    if ((Test-LocalFile (Join-Path $root 'SixM.exe')) -and (Test-LocalFile (Join-Path $root 'sixm-install.json'))) {
+        throw 'SixM manages its own multiplayer profiles. Select a standalone offline port.'
+    }
     if (-not $layout) {
         $existing = Test-CustomPortFolder $root
         if (-not $existing -and -not ($interactive -and @(Get-ChildItem -LiteralPath $root -Filter '*.exe' -File | Where-Object Name -ne 'F12Screenshot.exe').Count)) {
@@ -482,16 +739,27 @@ try {
         $layout = 'custom native mod port'
     }
     if ($root -ieq $PSScriptRoot) { throw 'Extract the mod into a separate folder and choose the game port folder.' }
-    if (-not $Uninstall -and $layout -eq 'LARP (bin)' -and (Test-LocalFile (Join-Path $root "bin\$Dll"))) {
-        throw 'LARP already has this DLL under bin\mods. Move or disable that duplicate before installing in root mods.'
+    if (-not $Uninstall) {
+        $block = Get-PortBlock $root $layout
+        if ($block) { throw $block }
     }
-    if ($layout -like 'LARP*' -and $env:LARP_NO_MODS -eq '1' -and -not $Uninstall) { throw 'This shell has LARP_NO_MODS=1. Enable native mods first.' }
     Write-Host "Target: $root ($layout)"
     Assert-PortClosed $root
+    if ($PlayTitle) {
+        if (Test-LocalFile (Join-Path $root $LauncherConfig)) {
+            Assert-PlainPath $root (Join-Path $root $LauncherConfig)
+            if (Get-CleanLaunchEdit (Join-Path $root $LauncherConfig)) { throw 'Clean Launch blocks native mods.' }
+        }
+        Start-ArabicGame $root $layout $PlayTitle $expectedHashes
+        exit 0
+    }
 
     $id = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $lockPath = Join-Path $root '.gta6-egyptian-arabic-install.lock'
     $portLockPath = Join-Path $root '.vodka-install.lock'
+    if ($layout -like 'Tequila*' -and (Test-LocalFile (Join-Path $root '.tequila-install.lock')) -and -not (Test-LocalFile $portLockPath)) {
+        $portLockPath = Join-Path $root '.tequila-install.lock'
+    }
     if ($Uninstall) {
         Invoke-ModUninstall $root $lockPath $portLockPath $expectedHashes
         exit 0
@@ -512,7 +780,7 @@ try {
     }
     $tomlPath = Join-Path $root $LauncherConfig
     $tomlHash = $null
-    if ($layout -eq 'LARP (bin)' -and (Test-LocalFile $tomlPath)) {
+    if ($layout -in @('LARP (bin)', 'LARP (direct)') -and (Test-LocalFile $tomlPath)) {
         Assert-PlainPath $root $tomlPath
         $tomlHash = Get-InstallerHash $tomlPath
         $tomlEdit = Get-CleanLaunchEdit $tomlPath
@@ -653,11 +921,17 @@ try {
         Write-Host "New settings: $Mode, $Font font, gender $Gender."
     }
     if ([System.IO.Directory]::Exists($backup)) { Write-Host "Backup of replaced files: $backup" }
-    Write-Host "Package v$Version. Launch the port with native mods enabled."
+    if ($layout -in @('Coroq','Kelvaroq')) {
+        Write-Host 'For a single game session without editing launcher settings use -PortPath <port> -PlayTitle <game>.'
+        Write-Host "In $layout select GTA VI > Mods > This game's own list > Add a script hook: $root\$Dll"
+        Write-Host 'Keep the hook in place. Do not also import it as a global mod.'
+    } elseif ($layout -in @('Tequila','Clancy','Suspect','VODKA Continued')) {
+        Write-Host 'Choose the classic renderer with mods enabled, or use -PortPath <port> -PlayTitle <game> for one classic session.'
+    } else { Write-Host "Package v$Version. Launch the port with native mods enabled." }
     if ((Test-LocalFile (Join-Path $scriptHost 'vise_core.dll')) -and (Test-LocalFile (Join-Path $scriptHost 'plugins\vise-luau.asi'))) {
         Write-Host "Optional player sync: $scriptHost\$Sync. Enable this script in VISE."
     } else {
-        Write-Host 'No VISE Luau found. Arabic works with the native loader. For fixed player address set gender_engine = male or female in the mod INI.'
+        Write-Host 'No VISE Luau found. For fixed player address set gender_engine = male or female in the mod INI.'
     }
     if (Select-String -LiteralPath $configTarget -Pattern '^\s*enabled\s*=\s*(false|off|0)\b' -Quiet) {
         Write-Warning 'Your existing mod INI disables Arabic. Set enabled = true to activate it.'
