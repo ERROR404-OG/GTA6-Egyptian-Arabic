@@ -2,7 +2,9 @@
 setlocal EnableExtensions DisableDelayedExpansion
 title GTA VI Egyptian Arabic - By ERROR404
 set "POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-if /I "%~1"=="/scan" (
+if /I "%~1"=="/suspectnative" (
+    "%POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -ScanSuspectNative
+) else if /I "%~1"=="/scan" (
     "%POWERSHELL%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -ScanPorts "%~2"
 ) else if /I "%~1"=="/installall" (
     "%POWERSHELL%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Install_Egyptian_Arabic.ps1" -ScanPorts "%~2" -InstallAll

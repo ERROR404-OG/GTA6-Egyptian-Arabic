@@ -2,10 +2,11 @@
 
 ## v2.4.0 Preview 33
 
-- Compared with Preview 31, 438 full-pack entries changed, including 423 subtitle entries. The other 15 changes cover the mission-only subtitle option, phone text, collectible cards, rail directions and a destination address.
+- Compared with Preview 31, 473 full-pack entries changed, including 424 entries in the subtitle subset. The change to the design name “Home Street Home” appears in both packs. Reviewed 24 collectible descriptions for consistent names, award years and gender agreement.
+- Added `/suspectnative` and `-ScanSuspectNative -Json` for read-only discovery of installed Suspect Native v3.2.0. Detection checks the launcher configuration, latest launch record, bootstrap digest and component paths. Direct launching and bulk installation remain disabled for the installed Native layout.
 - Added read-only discovery, optional bulk installation, per-port reporting and separate recovery records. The installer checks for disabled mod loading and rejects older Yotikz builds without mod support.
 - Added session launch support for compatible classic engines and the Coroq and Kelvaroq launcher interfaces. Experimental native renderers remain unverified.
-- Verified startup and all 15 font chunks on 14 isolated offline targets. See [the test report](QA_v2.4.0_preview_33.md) for limits and [the setup guide](INSTALL.md) for the correct launcher mode.
+- The earlier Preview 33 candidate showed all 15 font chunks on 14 isolated offline targets. The latest installer and text revision was verified offline with the same runtime DLL. See [the test report](QA_v2.4.0_preview_33.md) and [the setup guide](INSTALL.md).
 
 ## v2.4.0 Preview 31
 

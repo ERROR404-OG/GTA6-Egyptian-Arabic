@@ -14,6 +14,7 @@ param(
     [switch]$Prompt,
     [switch]$EnableNativeMods,
     [string]$ScanPorts,
+    [switch]$ScanSuspectNative,
     [switch]$InstallAll,
     [switch]$Json,
     [string]$PlayTitle,
@@ -48,11 +49,81 @@ function Test-LocalFile([string]$Path) {
     return [System.IO.File]::Exists($Path)
 }
 
+# The installed Native distribution has a bootstrap and a generated game with
+# the same filename. Do not infer a mod destination from either executable.
+function Get-SuspectHome {
+    if ($env:LOCALAPPDATA -match '^[a-zA-Z]:[\\/]') {
+        return [IO.Path]::GetFullPath([IO.Path]::Combine($env:LOCALAPPDATA, 'Suspect'))
+    }
+}
+
+function Read-SuspectMetadata([string]$HomePath, [string]$Path) {
+    Assert-PlainPath $HomePath $Path
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or $item.Length -gt 1MB) { throw "Invalid metadata: $($item.Name)" }
+    $data = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json -ErrorAction Stop
+    if ($data -isnot [pscustomobject]) { throw "Expected a JSON object: $($item.Name)" }
+    return $data
+}
+
+function Get-SuspectNativePlan {
+    $homePath = Get-SuspectHome
+    $row = [pscustomobject]@{Name='Suspect'; Root=$homePath; Layout='Suspect Native'; Status='Blocked'; Reason='';
+        Method='Detection only'; Destination=''; LastLog='None'; LogVersion=''; Result='Not run';
+        Version=''; EntryPoint=''; Runtime=''; RuntimeDll=''; LaunchRecord=''; ManifestMatched=$false}
+    try {
+        if (-not $homePath) { throw 'Local application data must be a local absolute path.' }
+        if (-not [IO.Directory]::Exists($homePath)) {
+            $row.Status = 'Skipped'; $row.Reason = 'No installed Suspect directory.'; return $row
+        }
+        Assert-PlainPath ([IO.Path]::GetPathRoot($homePath)) $homePath
+        $config = Read-SuspectMetadata $homePath (Join-Path $homePath 'launcher\config.json')
+        if ($config.engine -isnot [string] -or $config.engine -ine 'native') {
+            throw 'The installed launcher is not set to Native. No Classic or portable fallback.'
+        }
+        # selected refers to Classic, not to the active Native build.
+        $meta = Read-SuspectMetadata $homePath (Join-Path $homePath 'native\suspect-native.json')
+        if ($meta.version -isnot [string] -or $meta.version -cne 'v3.2.0') { throw 'Unsupported Suspect Native version.' }
+        $row.Version = $meta.version
+        $entry = Join-Path $homePath 'native\suspect-native.exe'
+        $runtime = Join-Path $homePath 'native\native\suspect-native.exe'
+        $library = Join-Path $homePath 'native\native\suspect_native.dll'
+        foreach ($path in $entry,$runtime,$library) {
+            Assert-PlainPath $homePath $path
+            if (-not (Test-LocalFile $path) -or -not (Test-PortEngine $path)) { throw "Missing or invalid x64 component: $path" }
+        }
+        if ($meta.exe_sha256 -isnot [string] -or $meta.exe_sha256 -notmatch '\A[0-9a-f]{64}\z' -or
+            (Get-InstallerHash $entry) -ine $meta.exe_sha256) { throw 'Native bootstrap manifest hash mismatch.' }
+        $row.ManifestMatched = $true
+        $logs = Join-Path $homePath 'logs'
+        Assert-PlainPath $homePath $logs
+        $latest = Get-ChildItem -LiteralPath $logs -Filter '*.log.launch.json' -File -Force -ErrorAction Stop |
+            Sort-Object LastWriteTimeUtc,Name -Descending | Select-Object -First 1
+        if (-not $latest) { throw 'No launch record to confirm the active Native version.' }
+        $last = Read-SuspectMetadata $homePath $latest.FullName
+        if ($last.Engine -isnot [string] -or $last.Engine -ine 'native' -or
+            $last.Version -isnot [string] -or $last.Version -cne "native-$($row.Version)") {
+            throw 'Latest launch record disagrees with the installed Native version or mode.'
+        }
+        $row.LaunchRecord = $latest.Name
+        $row.EntryPoint = $entry; $row.Runtime = $runtime; $row.RuntimeDll = $library
+        $row.Status = 'Detected'
+        $row.Reason = 'Installed Native layout verified. No mod destination or in-game compatibility confirmed. No installation or launch.'
+    } catch { $row.Reason = $_.Exception.Message }
+    return $row
+}
+
 function Get-PortFolder([string]$InputPath) {
     $pathValue = $InputPath.Trim().Trim('"')
     if (-not $pathValue) { throw 'Choose a GTA VI port folder.' }
     $selected = Get-Item -LiteralPath $pathValue -Force
     if (-not $selected.PSIsContainer) { $selected = $selected.Directory }
+    $suspectHome = Get-SuspectHome
+    if ($suspectHome -and ($selected.FullName -ieq $suspectHome -or
+        $selected.FullName.StartsWith("$suspectHome\native\", [StringComparison]::OrdinalIgnoreCase) -or
+        $selected.FullName -ieq "$suspectHome\native")) {
+        throw 'Installed Suspect Native is detection only. Use -ScanSuspectNative.'
+    }
     if ($selected.Name -ieq 'mods') { $selected = $selected.Parent }
     # Selecting a generated native executable or an engine must resolve to its
     # owning launcher. Never install a second DLL into a generated game folder.
@@ -174,6 +245,10 @@ function Get-PortPlan([IO.DirectoryInfo]$Folder) {
         Method=''; Destination=''; LastLog='None'; LogVersion=''; Result='Not run'}
     try {
         if ($Folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked folder' }
+        $suspectHome = Get-SuspectHome
+        if ($suspectHome -and $root -in @($suspectHome, "$suspectHome\native")) {
+            return Get-SuspectNativePlan
+        }
         if ((Test-LocalFile (Join-Path $root 'SixM.exe')) -and (Test-LocalFile (Join-Path $root 'sixm-install.json'))) {
             $row.Layout = 'SixM'; $row.Reason = 'Managed multiplayer launcher; select its standalone offline host.'; return $row
         }
@@ -685,6 +760,22 @@ function Invoke-ModUninstall([string]$Root, [string]$LockPath, [string]$PortLock
 }
 
 try {
+    if ($ScanSuspectNative) {
+        if (@($PSBoundParameters.Keys | Where-Object { $_ -notin @('ScanSuspectNative','Json') }).Count) {
+            throw 'Use -ScanSuspectNative only with optional -Json. This scan is read-only.'
+        }
+        $plan = Get-SuspectNativePlan
+        if ($Json) { ConvertTo-Json -InputObject $plan -Depth 3 }
+        else {
+            Write-Host "[$($plan.Status)] $($plan.Layout) $($plan.Version) | $($plan.Reason)"
+            if ($plan.Status -eq 'Detected') {
+                Write-Host "Installed entry point: $($plan.EntryPoint)"
+                Write-Host "Generated runtime: $($plan.Runtime)"
+            }
+        }
+        if ($plan.Status -ne 'Detected') { exit 2 }
+        exit 0
+    }
     if ($PSBoundParameters.ContainsKey('PlayTitle') -and
         (-not $PlayTitle -or -not $PortPath -or $Uninstall -or $NativeModPort -or $EnableNativeMods -or $CheckUpdates -or $Prompt -or $PSBoundParameters.ContainsKey('ScanPorts'))) {
         throw 'Use -PlayTitle <game> only with an explicit -PortPath and optional -ConsoleModel.'
