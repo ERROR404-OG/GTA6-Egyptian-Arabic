@@ -2,11 +2,12 @@
 
 ## v2.4.0 Preview 33
 
-- Compared with Preview 31, 473 full-pack entries changed, including 424 entries in the subtitle subset. The change to the design name “Home Street Home” appears in both packs. Reviewed 24 collectible descriptions for consistent names, award years and gender agreement.
+- Compared with Preview 31, 483 full-pack entries changed, including 431 entries in the subtitle subset. The design name “Home Street Home” was updated in both packs. Reviewed 24 collectible descriptions for consistent names, award years and gender agreement.
+- Reworded seven dialogue lines shared by both protagonists to avoid assumptions about the listener. Shortened a phone comment and clarified the settings for threat indicators and muting when switching windows.
 - Added `/suspectnative` and `-ScanSuspectNative -Json` for read-only discovery of installed Suspect Native v3.2.0. Detection checks the launcher configuration, latest launch record, bootstrap digest and component paths. Direct launching and bulk installation remain disabled for the installed Native layout.
 - Added read-only discovery, optional bulk installation, per-port reporting and separate recovery records. The installer checks for disabled mod loading and rejects older Yotikz builds without mod support.
 - Added session launch support for compatible classic engines and the Coroq and Kelvaroq launcher interfaces. Experimental native renderers remain unverified.
-- The earlier Preview 33 candidate showed all 15 font chunks on 14 isolated offline targets. The latest installer and text revision was verified offline with the same runtime DLL. See [the test report](QA_v2.4.0_preview_33.md) and [the setup guide](INSTALL.md).
+- Verified installation, updates, removal and recovery on 17 simulated layouts, including 8 checks of nested selections. Tested the packaged character sync script with simulated VISE events. The earlier Preview 33 candidate loaded all 15 font chunks on 14 isolated targets with the same runtime DLL. In-game character switching still needs live verification. See [the test report](QA_v2.4.0_preview_33.md) and [the setup guide](INSTALL.md).
 
 ## v2.4.0 Preview 31
 
